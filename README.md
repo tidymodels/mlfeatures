@@ -1,8 +1,19 @@
-# mlfeatures
 
 
 <!-- README.md is generated from README.qmd. Edit that file, then run:
      uv run --group docs quarto render README.qmd -->
+
+<div align="center">
+<h1>mlfeatures</h1>
+<p><em>Declare, estimate, and apply feature-engineering pipelines.</em></p>
+<p>
+<a href="https://github.com/tidymodels/mlfeatures/actions/workflows/ci.yml"><img src="https://github.com/tidymodels/mlfeatures/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+<a href="https://tidymodels.github.io/mlfeatures/"><img src="https://img.shields.io/badge/docs-site-blue" alt="Docs"></a>
+<a href="https://pypi.org/project/mlfeatures/"><img src="https://img.shields.io/pypi/v/mlfeatures" alt="PyPI"></a>
+<img src="https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blue" alt="Python versions">
+<a href="https://github.com/tidymodels/mlfeatures/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-green.svg" alt="License: MIT"></a>
+</p>
+</div>
 
 A framework for declaring, estimating, and applying feature-engineering
 pipelines. It is a Python port of the R
