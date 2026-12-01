@@ -147,6 +147,9 @@ addopts = [
     "--strict-markers",
     "--strict-config",
 ]
+# Unexpected warnings fail the suite. A test that triggers a warning on purpose
+# must assert it with `pytest.warns` (or a `filterwarnings` mark saying why).
+filterwarnings = ["error"]
 
 [tool.coverage.run]
 source = ["mlfeatures"]
