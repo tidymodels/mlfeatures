@@ -52,7 +52,7 @@ example `pip install "mlfeatures[scipy]"`:
 | `yaml`     | `to_yaml()` and `from_yaml()`                                  |
 | `scipy`    | `StepOrderNorm`, `StepSplineNatural`, and `StepSplineMonotone` |
 | `holidays` | `StepHoliday`, when flagging named holidays                    |
-| `pyarrow`  | Date columns in pandas frames                                  |
+| `pyarrow`  | Date columns in pandas data frames                             |
 
 ## Lifecycle
 
