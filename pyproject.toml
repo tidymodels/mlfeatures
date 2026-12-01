@@ -149,7 +149,12 @@ addopts = [
 ]
 # Unexpected warnings fail the suite. A test that triggers a warning on purpose
 # must assert it with `pytest.warns` (or a `filterwarnings` mark saying why).
-filterwarnings = ["error"]
+filterwarnings = [
+    "error",
+    # scikit-learn < 1.8 reads the row count of a polars data frame through the
+    # interchange protocol, which polars >= 1.40 deprecates. Not ours to fix.
+    "ignore:Support for the dataframe interchange protocol is deprecated:DeprecationWarning",
+]
 
 [tool.coverage.run]
 source = ["mlfeatures"]
