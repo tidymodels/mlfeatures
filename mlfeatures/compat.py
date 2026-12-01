@@ -38,13 +38,15 @@ def _visual_block_class() -> Any:
     """sklearn's private ``_VisualBlock``, located across version layouts.
 
     The helper moved from ``sklearn.utils._estimator_html_repr`` to
-    ``sklearn.utils._repr_html.estimator`` in sklearn 1.9. We resolve it
-    dynamically so `RecipeTransformer._sk_visual_block_` keeps working on both;
-    returns ``None`` if neither layout is present.
+    ``sklearn.utils._repr_html.estimator``. We resolve it dynamically so
+    `RecipeTransformer._sk_visual_block_` keeps working on both; returns
+    ``None`` if neither layout is present. The new location is tried first
+    because the old module is a deprecated shim in sklearn 1.7 and importing it
+    emits a ``FutureWarning``.
     """
     for module_name in (
-        "sklearn.utils._estimator_html_repr",
         "sklearn.utils._repr_html.estimator",
+        "sklearn.utils._estimator_html_repr",
     ):
         try:
             return importlib.import_module(module_name)._VisualBlock

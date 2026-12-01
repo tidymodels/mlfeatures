@@ -200,7 +200,9 @@ class TestNaNRoundTrip:
 
     def test_nan_estimate_survives(self) -> None:
         df = pd.DataFrame({"a": [None, None, None]}, dtype="float64")
-        rec = Recipe().add(StepImputeMean(["a"])).fit(df)
+        # The all-null warning is incidental here; it is pinned in the step's own tests.
+        with pytest.warns(UserWarning):
+            rec = Recipe().add(StepImputeMean(["a"])).fit(df)
         text = rec.to_json()
         assert "__float__" in text  # NaN was tagged, not emitted as a raw token
         restored = FittedRecipe.from_json(text)

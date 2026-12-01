@@ -37,7 +37,14 @@ def fit_reduce_impute(
     ``label`` (e.g. ``"mean"``, ``"median"``) describing what could not be
     computed.
     """
-    values = {col: reducer(selected[col]) for col in selected.columns}
+    # An all-null column is never reduced: pandas 2.x raises a stray numpy
+    # ``RuntimeWarning`` ("Mean of empty slice") for it, on top of our own warning.
+    values = {
+        col: math.nan
+        if selected[col].null_count() == len(selected[col])
+        else reducer(selected[col])
+        for col in selected.columns
+    }
 
     all_null = [col for col, v in values.items() if math.isnan(v)]
     if all_null:

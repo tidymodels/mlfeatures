@@ -321,7 +321,8 @@ class TestApplyColumnLayout:
 class TestApplyDegenerate:
     def test_constant_column_kept_unchanged(self, snapshot: SnapshotAssertion) -> None:
         frame = _df({"x": [7.0, 7.0, 7.0, 7.0]})
-        fit = fit_spline_natural(frame, deg_free=4, complete_set=False)
+        with pytest.warns(UserWarning):
+            fit = fit_spline_natural(frame, deg_free=4, complete_set=False)
         with pytest.warns(UserWarning) as record:
             out = apply_spline_natural(frame, fit)
         assert str(record[0].message) == snapshot
