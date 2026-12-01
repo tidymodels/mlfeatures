@@ -121,7 +121,9 @@ class TestMotivationPipeline:
 
         trained = _recipe(df_train).fit(df_train)
         x_train = trained.transform(df_train)
-        x_test = trained.transform(df_test)
+        # The held-out data has a neighborhood level unseen during fit on purpose.
+        with pytest.warns(UserWarning, match="not seen during fit"):
+            x_test = trained.transform(df_test)
 
         assert isinstance(x_train, ctor)
         assert isinstance(x_test, ctor)
