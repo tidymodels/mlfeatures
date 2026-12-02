@@ -391,6 +391,31 @@ class TestStepOneHotCategoricalEnum:
         assert set(out.columns) == {"x_a", "x_b", "x_c"}
 
 
+class TestStepOneHotDeclaredLevels:
+    """An ``Enum`` column's declared categories decide the indicators."""
+
+    def _enum_df(self, values: list[str | None], cats: list[str]) -> nw.DataFrame[Any]:
+        series = pl.Series("x", values, dtype=pl.Enum(cats))
+        return nw.from_native(pl.DataFrame([series]), eager_only=True)
+
+    def test_declared_but_unobserved_level_gets_indicator(self) -> None:
+        df = self._enum_df(["a", "b", "a"], ["a", "b", "z"])
+        out = fit_one_hot(df)
+        assert out == {"x": ["a", "b", "z"]}
+
+    def test_levels_follow_declaration_order(self) -> None:
+        df = self._enum_df(["a", "b", "c"], ["c", "a", "b"])
+        assert fit_one_hot(df) == {"x": ["c", "a", "b"]}
+
+    def test_single_observed_level_but_two_declared_is_accepted(self) -> None:
+        df = self._enum_df(["a", "a"], ["a", "b"])
+        assert fit_one_hot(df) == {"x": ["a", "b"]}
+
+    def test_integer_column_uses_observed_levels(self) -> None:
+        df = nw.from_native(pl.DataFrame({"x": [3, 1, 3]}), eager_only=True)
+        assert fit_one_hot(df) == {"x": [1, 3]}
+
+
 # ---------------------------------------------------------------------------
 # Role assignment (ONE_TO_MANY): generated columns get the step's role
 # ---------------------------------------------------------------------------
