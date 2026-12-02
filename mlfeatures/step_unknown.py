@@ -156,9 +156,9 @@ class StepUnknown(Step):
         columns (string, categorical, and enum) are meaningful here.
     new_level
         The level that replaces nulls and unseen levels. Default ``"unknown"``.
-        A `UserWarning` is
-        emitted if a selected column already contains this level, since the
-        recoded rows then become indistinguishable from real ones.
+        A `UserWarning` is emitted if a selected column already contains this
+        level, since the recoded rows then become indistinguishable from real
+        ones.
     id
         Stable step identifier. Defaults to ``"unknown"``; a second step of
         this type in the same recipe becomes ``"unknown_2"``, and passing an

@@ -40,9 +40,10 @@ def sentinel_categories(levels: Iterable[str], sentinel: str) -> list[str]:
     """The ``Enum`` categories for a recoded column: ``levels`` then ``sentinel``.
 
     The sentinel always goes last, so it reads as an appendix to the real levels
-    and its indicator column lands last. If ``sentinel`` is already one of
-    ``levels`` (a collision, which the steps warn about) it moves to the end
-    rather than appearing twice, since an ``Enum`` cannot repeat a category.
+    and an encoder that drops the first level keeps it. If ``sentinel`` is
+    already one of ``levels`` (a collision, which the steps warn about) it moves
+    to the end rather than appearing twice, since an ``Enum`` cannot repeat a
+    category.
     """
     categories = [level for level in levels if level != sentinel]
     categories.append(sentinel)
