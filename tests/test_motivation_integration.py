@@ -24,6 +24,8 @@ confirmed backend-agnostic.
 
 from __future__ import annotations
 
+import warnings
+
 import pandas as pd
 import polars as pl
 import pytest
@@ -122,7 +124,10 @@ class TestMotivationPipeline:
         trained = _recipe(df_train).fit(df_train)
         x_train = trained.transform(df_train)
         # The held-out data has a neighborhood level unseen during fit on purpose.
-        with pytest.warns(UserWarning, match="not seen during fit"):
+        # StepUnknown absorbs it into "unknown", so the dummy step has nothing
+        # unseen to warn about and no row goes null.
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
             x_test = trained.transform(df_test)
 
         assert isinstance(x_train, ctor)

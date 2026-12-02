@@ -16,6 +16,3 @@ class TestUnknownConformance(StepConformanceTest):
 
     def make_step(self) -> StepUnknown:
         return StepUnknown(["g"])
-
-    # StepUnknown relabels missing values in place; it estimates nothing.
-    estimates_attr = None

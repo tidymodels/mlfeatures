@@ -95,3 +95,5 @@ fitted.transform(stone).select(pl.col("^Exterior_1st_.*$"))
 Both rows land in `Exterior_1st_other`, a column the model has seen, rather than getting nulls in every indicator. Rare levels pooled at fit time also stop a dummy step from producing near-empty indicator columns for them.
 
 `StepOther` returns an `Enum` column that declares `"other"` as a level, and a dummy or one-hot step reads the levels an `Enum` declares. So the `other` indicator exists even when nothing was rare in the training data, which keeps the output columns the same across cross-validation folds.
+
+`StepUnknown` works the same way: it declares `"unknown"` even when the training data had no nulls, and it recodes a level it never saw to `"unknown"` as well as a null. A cross-validation fold whose only missing value lands in the held-out rows therefore still gets an `unknown` indicator instead of a null row.
