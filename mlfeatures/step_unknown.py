@@ -10,9 +10,15 @@ Each selected categorical column has its null values recoded to a single
 explicit level so that "missing" becomes a value a model can learn from rather
 than a gap. Ports R ``recipes``' ``step_unknown``.
 
-Deviation from R (for now): recoded columns are returned as ``String`` rather
-than as a categorical with an added level. Preserving the categorical dtype and
-its level set is deferred until the schema subsystem lands.
+Recoded columns are returned as an ``Enum`` whose categories are the known
+levels plus the ``unknown`` level, as R ``recipes`` returns a factor with an
+added level. The declared ``unknown`` level is what lets a dummy or one-hot
+step downstream create its indicator even when the training data had no nulls.
+
+Deviation from R: a level never seen at fit time is recoded to ``unknown`` too,
+not only a null. R's factor keeps an unseen level as it is, but an ``Enum``
+cannot hold a value outside its categories, and an unseen level would otherwise
+be the one row an encoder cannot place.
 """
 
 from __future__ import annotations
@@ -22,7 +28,7 @@ from typing import TYPE_CHECKING
 import narwhals.stable.v2 as nw
 
 from mlfeatures import _frame
-from mlfeatures._level_recode import warn_level_collision
+from mlfeatures._level_recode import sentinel_categories, warn_level_collision
 from mlfeatures.step import Step
 from mlfeatures.types import (
     _CATEGORICAL_DTYPES,  # pyright: ignore[reportPrivateUsage]
@@ -46,8 +52,8 @@ DEFAULT_UNKNOWN_LEVEL = "unknown"
 def fit_unknown(
     selected: Frame,
     new_level: str = DEFAULT_UNKNOWN_LEVEL,
-) -> list[str]:
-    """Determine which columns to recode and check for level collisions.
+) -> dict[str, list[str]]:
+    """Record, per column, the levels that count as known, and check for collisions.
 
     Parameters
     ----------
@@ -55,14 +61,17 @@ def fit_unknown(
         A narwhals DataFrame whose columns are all categorical-like. Passed in
         by the step's ``fit()`` method after selector resolution.
     new_level:
-        The level that null values will be recoded to. Default ``"unknown"``.
+        The level that null and unseen values will be recoded to. Default
+        ``"unknown"``.
 
     Returns
     -------
-    list[str]: the column names to recode, in input order. Every selected
-    column is returned (not only those with nulls in the training data), so that
-    nulls appearing at transform time are still recoded, guaranteeing
-    train/serve parity.
+    dict[str, list[str]]: a mapping from every column of ``selected`` to its
+    known levels: the categories an ``Enum`` column declares, or otherwise the
+    sorted distinct non-null values. Every column is present (not only those
+    with nulls in the training data), because the known set also decides the
+    fate of levels *unseen* at fit time: `apply_unknown()` recodes those to
+    ``new_level`` too, guaranteeing train/serve parity.
 
     A `UserWarning` is emitted if ``new_level`` already appears as a value
     in any column, since recoding would then merge genuine samples into the
@@ -74,42 +83,47 @@ def fit_unknown(
         if bool((selected[col].cast(nw.String) == new_level).any())
     ]
     warn_level_collision(new_level, collisions, merges="recoded nulls")
-    return list(selected.columns)
+    return {col: _frame.column_levels(selected, col) for col in selected.columns}
 
 
 def apply_unknown(
     selected: Frame,
-    columns: list[str],
+    levels: dict[str, list[str]],
     new_level: str = DEFAULT_UNKNOWN_LEVEL,
 ) -> Frame:
-    """Recode null values in ``columns`` to ``new_level``.
+    """Recode null and unseen values in ``levels``' columns to ``new_level``.
 
     Parameters
     ----------
     selected:
         A narwhals DataFrame to recode.
-    columns:
-        The column names to recode: the columns returned by `fit_unknown()`.
-        Any column of ``selected`` not in this list is passed through untouched.
+    levels:
+        The ``{column: known levels}`` mapping returned by `fit_unknown()`. Any
+        column of ``selected`` not present as a key is passed through untouched.
     new_level:
-        The level that null values are recoded to. Default ``"unknown"``.
+        The level that nulls and unseen levels are recoded to. Default
+        ``"unknown"``.
 
     Returns
     -------
-    narwhals.DataFrame: the input data frame with each column in ``columns`` cast to
-    ``String`` and its nulls filled with ``new_level``. Column names, order, and
-    structure are unchanged.
+    narwhals.DataFrame: the input data frame with each mapped column cast to an
+    ``Enum`` of its known levels plus ``new_level`` (last), every null and every
+    level outside the known set replaced by ``new_level``. Column names, order,
+    and structure are unchanged.
     """
-    # Recode nulls with an explicit ``is_null`` mask rather than casting first
-    # and relying on ``fill_null``: older polars (resolved on Python 3.10) casts
+    # Recode with an explicit ``is_null`` mask rather than casting first and
+    # relying on ``fill_null``: older polars (resolved on Python 3.10) casts
     # null to the literal string ``"None"`` instead of preserving it as null,
-    # which would leave nothing for ``fill_null`` to replace.
+    # which would leave nothing for ``fill_null`` to replace. Every value that
+    # reaches the ``Enum`` cast is a known level or ``new_level``, so the cast
+    # cannot fail (polars raises, pandas would silently null, on a stray value).
     exprs = [
-        nw.when(~nw.col(col).is_null())
+        nw.when(~nw.col(col).is_null() & nw.col(col).cast(nw.String).is_in(known))
         .then(nw.col(col).cast(nw.String))
         .otherwise(nw.lit(new_level))
+        .cast(nw.Enum(sentinel_categories(known, new_level)))
         .alias(col)
-        for col in columns
+        for col, known in levels.items()
     ]
     return selected.with_columns(*exprs)
 
@@ -118,7 +132,11 @@ class StepUnknown(Step):
     """Recode missing categorical levels to an explicit ``"unknown"`` level.
 
     Each selected categorical column has its nulls replaced in place by
-    ``new_level``. To also pool infrequent levels, see `StepOther`.
+    ``new_level``. Levels that never appeared during fitting are recoded to
+    ``new_level`` as well, so new data can never introduce a level the rest of
+    the recipe has not seen. The ``new_level`` level is declared on the result
+    even when the training data had no nulls, so a dummy step after it always
+    has an indicator for it. To also pool infrequent levels, see `StepOther`.
 
     See [Simple Imputation](https://feaz-book.com/missing-simple) in *Feature
     Engineering A to Z* for background on this technique.
@@ -137,9 +155,10 @@ class StepUnknown(Step):
         fitted, so the same selector works on any backend. Only categorical
         columns (string, categorical, and enum) are meaningful here.
     new_level
-        The level that replaces nulls. Default ``"unknown"``. A `UserWarning` is
-        emitted if a selected column already contains this level, since the
-        recoded rows then become indistinguishable from real ones.
+        The level that replaces nulls and unseen levels. Default ``"unknown"``.
+        A `UserWarning` is emitted if a selected column already contains this
+        level, since the recoded rows then become indistinguishable from real
+        ones.
     id
         Stable step identifier. Defaults to ``"unknown"``; a second step of
         this type in the same recipe becomes ``"unknown_2"``, and passing an
@@ -154,7 +173,7 @@ class StepUnknown(Step):
     #| echo: false
     #| output: false
     import pandas as pd
-    from mlfeatures import Recipe, StepUnknown
+    from mlfeatures import Recipe, StepDummy, StepUnknown
     from mlfeatures import Selectors as s
     ```
 
@@ -172,7 +191,7 @@ class StepUnknown(Step):
     recipe
     ```
 
-    `fit()` records the level to add to each column:
+    `fit()` records the levels each column is known to have:
 
     ```{python}
     fitted = recipe.fit(df)
@@ -185,6 +204,21 @@ class StepUnknown(Step):
     fitted.transform(df)
     ```
 
+    A level the step never saw is recoded too, and ``"unknown"`` exists even
+    though the training data had no nulls, so a dummy step after it always has
+    an ``unknown`` indicator:
+
+    ```{python}
+    df_complete = pd.DataFrame({"city": ["NYC", "LA", "NYC", "LA"]})
+    recipe = (
+        Recipe()
+        .add(StepUnknown(s.nominal_features()))
+        .add(StepDummy(s.nominal_features()))
+    )
+    fitted = recipe.fit(df_complete)
+    fitted.transform(pd.DataFrame({"city": ["NYC", None, "Reno"]}))
+    ```
+
     ``new_level`` names the added level:
 
     ```{python}
@@ -195,6 +229,9 @@ class StepUnknown(Step):
     """
 
     mode = Mode.ONE_TO_ONE
+
+    #: Populated by ``fit()``: {column: known levels} over the selection.
+    _estimates: dict[str, list[str]] | None
 
     def __init__(
         self,
@@ -212,18 +249,16 @@ class StepUnknown(Step):
         selected = _frame.select(
             training_data, self.columns, info.roles, info.lineage, info.producing_steps
         )
-        # Called for its collision check / warning; every selected column is
-        # recoded, so the resolved selection is recorded in ``_schema_in``.
-        fit_unknown(selected, self.new_level)
+        self._estimates = fit_unknown(selected, self.new_level)
         dtypes = {name: str(dt) for name, dt in _frame.dtypes(selected).items()}
         self._schema_in = ColSchema(columns=selected.columns, dtypes=dtypes)
         return self
 
     def transform(self, new_data: Frame) -> Frame:
-        """Recode nulls in the fitted columns to ``new_level``. Never re-estimates."""
-        if self._schema_in is None:
+        """Recode nulls and unseen levels to ``new_level``. Never re-estimates."""
+        if self._estimates is None:
             raise RuntimeError("StepUnknown.transform() called before fit()")
-        return apply_unknown(new_data, self._schema_in.columns, self.new_level)
+        return apply_unknown(new_data, self._estimates, self.new_level)
 
     def schema_in(self) -> ColSchema:
         """Schema of the columns this step consumed. Known after ``fit()``."""
@@ -232,11 +267,13 @@ class StepUnknown(Step):
         return self._schema_in
 
     def schema_out(self) -> ColSchema:
-        """Schema of the produced columns: same names, all recoded to ``String``."""
-        if self._schema_in is None:
+        """Schema of the produced columns: same names, each recoded to an ``Enum``."""
+        if self._schema_in is None or self._estimates is None:
             raise RuntimeError("StepUnknown.schema_out() called before fit()")
-        # Every column in the resolved selection is recoded to String.
-        dtypes = dict.fromkeys(self._schema_in.columns, "String")
+        dtypes = {
+            col: str(nw.Enum(sentinel_categories(self._estimates[col], self.new_level)))
+            for col in self._schema_in.columns
+        }
         return ColSchema(columns=self._schema_in.columns, dtypes=dtypes)
 
     def accepts_dtypes(self) -> AcceptedDtypes:

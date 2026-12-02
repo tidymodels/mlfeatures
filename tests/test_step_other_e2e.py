@@ -6,13 +6,23 @@ boundary) on both pandas and polars to confirm the pipeline is backend-agnostic.
 
 from __future__ import annotations
 
+import warnings
+
 import narwhals.stable.v2 as nw
 import pandas as pd
 import polars as pl
 import pytest
 from syrupy.assertion import SnapshotAssertion
 
-from mlfeatures import Mode, Recipe, SchemaInfo, StepOther, StepUnknown
+from mlfeatures import (
+    Mode,
+    Recipe,
+    SchemaInfo,
+    StepDummy,
+    StepOneHot,
+    StepOther,
+    StepUnknown,
+)
 
 
 def _data() -> dict[str, list[str | None]]:
@@ -110,6 +120,52 @@ class TestEndToEnd:
         assert all(step.trained for step in fitted.steps)
 
 
+class TestIndicatorsDownstream:
+    """The ``other`` level is declared, so encoders always make its indicator."""
+
+    @pytest.mark.parametrize("encoder", [StepDummy, StepOneHot])
+    @pytest.mark.parametrize("make", [pd.DataFrame, pl.DataFrame])
+    def test_other_indicator_exists_when_nothing_was_rare(
+        self, encoder: type[StepDummy] | type[StepOneHot], make: type
+    ) -> None:
+        train = make({"c": ["x", "x", "y", "y"]})
+        new = make({"c": ["x", "never_seen"]})
+        fitted = (
+            Recipe().add(StepOther(["c"], threshold=0.1)).add(encoder(["c"])).fit(train)
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            out = fitted.transform(new)
+        assert "c_other" in list(out.columns)
+        assert list(out["c_other"]) == [0, 1]
+
+    def test_indicator_columns_stable_across_folds(self) -> None:
+        # Fold A pools a rare level, fold B pools nothing; both must still have an
+        # ``other`` indicator, the one column a fold-dependent recipe could lose.
+        a = pd.DataFrame({"c": ["x"] * 20 + ["y"]})
+        b = pd.DataFrame({"c": ["x"] * 10 + ["y"] * 10})
+        recipe = Recipe().add(StepOther(["c"], threshold=0.2)).add(StepOneHot(["c"]))
+        cols_a = list(recipe.fit(a).transform(a).columns)
+        cols_b = list(recipe.fit(b).transform(b).columns)
+        assert "c_other" in cols_a
+        assert "c_other" in cols_b
+
+    def test_output_is_enum_for_chaining(self) -> None:
+        df = pl.DataFrame({"c": ["x", "x", "y"]})
+        out = Recipe().add(StepOther(["c"], threshold=0.4)).fit(df).transform(df)
+        assert out.schema["c"] == pl.Enum(["x", "other"])
+
+    def test_chained_into_second_other(self) -> None:
+        df = pl.DataFrame({"c": ["x", "x", "x", "y"]})
+        recipe = (
+            Recipe()
+            .add(StepOther(["c"], threshold=0.1))
+            .add(StepOther(["c"], threshold=0.4, other_level="rare"))
+        )
+        out = recipe.fit(df).transform(df)
+        assert out["c"].to_list() == ["x", "x", "x", "rare"]
+
+
 class TestStepOtherUnit:
     def test_mode_is_one_to_one(self) -> None:
         assert StepOther(["c"]).mode is Mode.ONE_TO_ONE
@@ -146,12 +202,15 @@ class TestStepOtherUnit:
         assert nw.Enum in accepted
         assert nw.Float64 not in accepted
 
-    def test_schema_out_marks_recoded_columns_string(self) -> None:
+    def test_schema_out_marks_recoded_columns_enum(self) -> None:
         step = StepOther(["color", "size"], threshold=0.4)
         step.fit(nw.from_native(pd.DataFrame(_data())), SchemaInfo())
         so = step.schema_out()
         assert so.columns == ["color", "size"]
-        assert so.dtypes == {"color": "String", "size": "String"}
+        assert so.dtypes == {
+            "color": str(nw.Enum(["red", "other"])),
+            "size": str(nw.Enum(["s", "other"])),
+        }
 
     def test_not_sparse(self) -> None:
         assert StepOther(["c"]).produces_sparse is False

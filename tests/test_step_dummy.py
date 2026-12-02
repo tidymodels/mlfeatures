@@ -530,6 +530,46 @@ class TestStepDummyCategoricalEnum:
         assert set(out.columns) == {"x_b", "x_c"}
 
 
+class TestStepDummyDeclaredLevels:
+    """An ``Enum`` column's declared categories decide the indicators."""
+
+    def _enum_df(self, values: list[str | None], cats: list[str]) -> nw.DataFrame[Any]:
+        series = pl.Series("x", values, dtype=pl.Enum(cats))
+        return nw.from_native(pl.DataFrame([series]), eager_only=True)
+
+    def test_declared_but_unobserved_level_gets_indicator(self) -> None:
+        df = self._enum_df(["a", "b", "a"], ["a", "b", "z"])
+        step = StepDummy(columns=["x"]).fit(df, _schema())
+        assert step.schema_out().columns == ["x_b", "x_z"]
+        out = nw.from_native(step.transform(df))
+        assert out["x_z"].to_list() == [0, 0, 0]
+
+    def test_levels_follow_declaration_order(self) -> None:
+        # Declaration order, not alphabetical: "c" is the reference level.
+        df = self._enum_df(["a", "b", "c"], ["c", "a", "b"])
+        step = StepDummy(columns=["x"]).fit(df, _schema())
+        assert step.schema_out().columns == ["x_a", "x_b"]
+
+    def test_single_observed_level_but_two_declared_is_accepted(self) -> None:
+        df = self._enum_df(["a", "a"], ["a", "b"])
+        step = StepDummy(columns=["x"]).fit(df, _schema())
+        assert step.schema_out().columns == ["x_b"]
+
+    def test_declared_level_in_new_data_is_not_unseen(self) -> None:
+        train = self._enum_df(["a", "b"], ["a", "b", "z"])
+        step = StepDummy(columns=["x"]).fit(train, _schema())
+        new = self._enum_df(["z"], ["a", "b", "z"])
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            out = nw.from_native(step.transform(new))
+        assert out["x_z"].to_list() == [1]
+
+    def test_string_column_still_uses_observed_levels(self) -> None:
+        df = _pd(("x", ["b", "a", "a"]))
+        step = StepDummy(columns=["x"]).fit(df, _schema())
+        assert step.schema_out().columns == ["x_b"]
+
+
 # ---------------------------------------------------------------------------
 # Role assignment (ONE_TO_MANY): generated columns get the step's role
 # ---------------------------------------------------------------------------

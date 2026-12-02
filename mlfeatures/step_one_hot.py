@@ -68,7 +68,7 @@ def fit_one_hot(selected: nw.DataFrame[Any]) -> dict[str, list[Any]]:
         )
     result: dict[str, list[Any]] = {}
     for col in selected.columns:
-        levels: list[Any] = selected[col].drop_nulls().unique().sort().to_list()
+        levels = _frame.column_levels(selected, col)
         if len(levels) < 2:
             raise ValueError(
                 f"column {col!r} has fewer than 2 unique non-null levels "

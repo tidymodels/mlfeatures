@@ -131,25 +131,47 @@ class TestApplyOther:
         out = apply_other(df, {"g": []})
         assert out["g"].to_list() == ["other", "other"]
 
-    def test_string_input_recoded_to_string(self) -> None:
+    def test_string_input_recoded_to_enum(self) -> None:
         df = _df(("g", ["a", "b"]))
         out = apply_other(df, {"g": ["a"]})
-        assert out["g"].dtype == nw.String
+        assert out["g"].dtype == nw.Enum(["a", "other"])
         assert out["g"].to_list() == ["a", "other"]
 
-    def test_categorical_input_recoded_to_string(self) -> None:
+    def test_categorical_input_recoded_to_enum(self) -> None:
         df = _df(("g", pd.Categorical(["a", "b", "a"])))
         out = apply_other(df, {"g": ["a"]})
-        assert out["g"].dtype == nw.String
+        assert out["g"].dtype == nw.Enum(["a", "other"])
         assert out["g"].to_list() == ["a", "other", "a"]
 
-    def test_enum_input_recoded_to_string(self) -> None:
+    def test_enum_input_recoded_to_enum(self) -> None:
         pl = pytest.importorskip("polars")
         series = pl.Series(["a", "b", "a"], dtype=pl.Enum(["a", "b"]))
         df = nw.from_native(pl.DataFrame({"g": series}), eager_only=True)
         out = apply_other(df, {"g": ["a"]})
-        assert out["g"].dtype == nw.String
+        assert out["g"].dtype == nw.Enum(["a", "other"])
         assert out["g"].to_list() == ["a", "other", "a"]
+
+    def test_other_level_declared_even_when_nothing_pooled(self) -> None:
+        # The point of the Enum: ``other`` is a known level whether or not any
+        # row carries it, so an encoder downstream can make its indicator.
+        df = _df(("g", ["a", "b"]))
+        out = apply_other(df, {"g": ["a", "b"]})
+        assert out["g"].dtype == nw.Enum(["a", "b", "other"])
+
+    def test_declared_but_unobserved_levels_are_not_categories(self) -> None:
+        # Pooled levels cannot appear in the output, so they are not declared.
+        pl = pytest.importorskip("polars")
+        series = pl.Series(["a", "a"], dtype=pl.Enum(["a", "b", "c"]))
+        df = nw.from_native(pl.DataFrame({"g": series}), eager_only=True)
+        kept = fit_other(df, min_count=1)
+        out = apply_other(df, kept)
+        assert out["g"].dtype == nw.Enum(["a", "other"])
+
+    def test_sentinel_collision_does_not_duplicate_category(self) -> None:
+        df = _df(("g", ["a", "other", "z"]))
+        out = apply_other(df, {"g": ["a", "other"]})
+        assert out["g"].dtype == nw.Enum(["a", "other"])
+        assert out["g"].to_list() == ["a", "other", "other"]
 
     def test_columns_not_listed_pass_through(self) -> None:
         df = _df(("g", ["a", "b"]), ("h", ["p", "q"]))

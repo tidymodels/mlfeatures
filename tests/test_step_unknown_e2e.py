@@ -6,13 +6,23 @@ boundary) on both pandas and polars to confirm the pipeline is backend-agnostic.
 
 from __future__ import annotations
 
+import warnings
+
 import narwhals.stable.v2 as nw
 import pandas as pd
 import polars as pl
 import pytest
 from syrupy.assertion import SnapshotAssertion
 
-from mlfeatures import Mode, Recipe, SchemaInfo, StepUnknown
+from mlfeatures import (
+    Mode,
+    Recipe,
+    SchemaInfo,
+    StepDummy,
+    StepOneHot,
+    StepOther,
+    StepUnknown,
+)
 
 
 def _data() -> dict[str, list[str | None]]:
@@ -72,6 +82,66 @@ class TestEndToEnd:
         assert all(step.trained for step in fitted.steps)
 
 
+class TestIndicatorsDownstream:
+    """``unknown`` is declared, so encoders always make its indicator."""
+
+    @pytest.mark.parametrize("encoder", [StepDummy, StepOneHot])
+    @pytest.mark.parametrize("make", [pd.DataFrame, pl.DataFrame])
+    def test_unknown_indicator_exists_when_training_has_no_nulls(
+        self, encoder: type[StepDummy] | type[StepOneHot], make: type
+    ) -> None:
+        # The cross-validation shape: the one null lives only in held-out data.
+        train = make({"c": ["x", "y", "x", "y"]})
+        held_out = make({"c": ["x", None]})
+        recipe = Recipe().add(StepUnknown(["c"])).add(encoder(["c"]))
+        fitted = recipe.fit(train)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            out = fitted.transform(held_out)
+        assert "c_unknown" in list(out.columns)
+        assert list(out["c_unknown"]) == [0, 1]
+
+    @pytest.mark.parametrize("encoder", [StepDummy, StepOneHot])
+    def test_unseen_non_null_level_gets_unknown_indicator(
+        self, encoder: type[StepDummy] | type[StepOneHot]
+    ) -> None:
+        train = pd.DataFrame({"c": ["x", "y", "x", "y"]})
+        new = pd.DataFrame({"c": ["x", "Divorced"]})
+        fitted = Recipe().add(StepUnknown(["c"])).add(encoder(["c"])).fit(train)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            out = fitted.transform(new)
+        assert list(out["c_unknown"]) == [0, 1]
+        assert not out.isna().to_numpy().any()
+
+    def test_indicator_columns_identical_with_and_without_training_nulls(
+        self,
+    ) -> None:
+        with_nulls = pd.DataFrame({"c": ["x", "y", None, "y"]})
+        without = pd.DataFrame({"c": ["x", "y", "x", "y"]})
+        recipe = Recipe().add(StepUnknown(["c"])).add(StepDummy(["c"]))
+        cols_a = list(recipe.fit(with_nulls).transform(with_nulls).columns)
+        cols_b = list(recipe.fit(without).transform(without).columns)
+        assert cols_a == cols_b
+
+    def test_chained_into_step_other(self) -> None:
+        df = pl.DataFrame({"c": ["x", "x", "x", "y", None]})
+        recipe = (
+            Recipe()
+            .add(StepUnknown(["c"]))
+            .add(StepOther(["c"], threshold=0.3))
+            .add(StepDummy(["c"]))
+        )
+        out = recipe.fit(df).transform(df)
+        assert out.shape[0] == 5
+        assert "c_other" in out.columns
+
+    def test_output_is_enum_for_chaining(self) -> None:
+        df = pl.DataFrame({"c": ["x", "y", None]})
+        out = Recipe().add(StepUnknown(["c"])).fit(df).transform(df)
+        assert out.schema["c"] == pl.Enum(["x", "y", "unknown"])
+
+
 class TestStepUnknownUnit:
     def test_mode_is_one_to_one(self) -> None:
         assert StepUnknown(["c"]).mode is Mode.ONE_TO_ONE
@@ -102,30 +172,26 @@ class TestStepUnknownUnit:
         assert nw.Enum in accepted
         assert nw.Float64 not in accepted
 
-    def test_schema_out_marks_recoded_columns_string(self) -> None:
+    def test_schema_out_marks_recoded_columns_enum(self) -> None:
         step = StepUnknown(["color", "size"])
         step.fit(nw.from_native(pd.DataFrame(_data())), SchemaInfo())
-        assert step.schema_out().dtypes["color"] == "String"
+        assert step.schema_out().dtypes["color"] == str(
+            nw.Enum(["blue", "red", "unknown"])
+        )
 
     def test_schema_out_preserves_multi_column_order(self) -> None:
         step = StepUnknown(["color", "size"])
         step.fit(nw.from_native(pd.DataFrame(_data())), SchemaInfo())
         so = step.schema_out()
         assert so.columns == ["color", "size"]
-        assert so.dtypes == {"color": "String", "size": "String"}
+        assert so.dtypes == {
+            "color": str(nw.Enum(["blue", "red", "unknown"])),
+            "size": str(nw.Enum(["l", "m", "s", "unknown"])),
+        }
 
-    def test_schema_out_recodes_every_selected_column_to_string(self) -> None:
-        # The resolved selection (_schema_in.columns) is the recoded set: every
-        # selected column becomes String regardless of its input dtype.
-        from mlfeatures.types import ColSchema
-
-        step = StepUnknown(["color", "n"])
-        step._schema_in = ColSchema(
-            columns=["color", "n"], dtypes={"color": "String", "n": "Int64"}
-        )
-        so = step.schema_out()
-        assert so.columns == ["color", "n"]
-        assert so.dtypes == {"color": "String", "n": "String"}
+    def test_schema_out_before_fit_raises(self) -> None:
+        with pytest.raises(RuntimeError):
+            StepUnknown(["color"]).schema_out()
 
     def test_not_sparse(self) -> None:
         assert StepUnknown(["c"]).produces_sparse is False

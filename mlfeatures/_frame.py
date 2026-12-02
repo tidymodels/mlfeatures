@@ -270,6 +270,22 @@ def categorical_columns(frame: Frame) -> list[str]:
     ]
 
 
+def column_levels(frame: Frame, column: str) -> list[Any]:
+    """The levels of ``column``: declared for an ``Enum``, observed otherwise.
+
+    An ``Enum`` column carries its level set in the dtype, so the categories are
+    returned in declaration order, whether or not every one appears in the data.
+    That is how a step such as ``StepUnknown`` can guarantee a level to the
+    encoders downstream even when the training data holds no row with it. Every
+    other dtype (string, unordered categorical, integer, boolean) has no
+    declared level set, so the levels are the sorted distinct non-null values.
+    """
+    dtype = frame.schema[column]
+    if isinstance(dtype, nw.Enum):
+        return list(dtype.categories)
+    return frame[column].drop_nulls().unique().sort().to_list()
+
+
 def is_ordered_categorical(frame: Frame, column: str) -> bool:
     """Whether ``column`` is an *ordered* categorical.
 

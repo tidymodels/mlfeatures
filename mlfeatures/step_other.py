@@ -14,9 +14,10 @@ argument whose units flip from a proportion to a count at 1.0, mlfeatures splits
 into ``threshold`` (a proportion) and ``min_count`` (a count) and refuses both at
 once. The no-argument default still matches ``recipes``' ``threshold = 0.05``.
 
-Deviation from R (for now): recoded columns are returned as ``String`` rather
-than as a categorical with a rebuilt level set. Preserving the categorical dtype
-is deferred until the schema subsystem lands, matching ``step_unknown``.
+Recoded columns are returned as an ``Enum`` whose categories are the kept
+levels plus the ``other`` level, as R ``recipes`` returns a factor with a
+rebuilt level set. The declared ``other`` level is what lets a dummy or one-hot
+step downstream create its indicator even when nothing was rare in training.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ from typing import TYPE_CHECKING
 import narwhals.stable.v2 as nw
 
 from mlfeatures import _frame
-from mlfeatures._level_recode import warn_level_collision
+from mlfeatures._level_recode import sentinel_categories, warn_level_collision
 from mlfeatures.step import Step
 from mlfeatures.types import (
     _CATEGORICAL_DTYPES,  # pyright: ignore[reportPrivateUsage]
@@ -146,8 +147,9 @@ def apply_other(
     Returns
     -------
     narwhals.DataFrame: the input data frame with each mapped column cast to
-    ``String`` and every value outside its kept set replaced by ``other_level``.
-    Nulls stay null. Column names, order, and structure are unchanged.
+    an ``Enum`` of its kept levels plus ``other_level`` (last), and every value
+    outside its kept set replaced by ``other_level``. Nulls stay null. Column
+    names, order, and structure are unchanged.
     """
     # Keep the null rows out of the pooling entirely, with an outer ``is_null``
     # mask whose false branch is left implicit. The obvious spelling -- a
@@ -161,6 +163,7 @@ def apply_other(
             .then(nw.col(col).cast(nw.String))
             .otherwise(nw.lit(other_level))
         )
+        .cast(nw.Enum(sentinel_categories(levels, other_level)))
         .alias(col)
         for col, levels in kept.items()
     ]
@@ -220,7 +223,7 @@ class StepOther(Step):
     #| echo: false
     #| output: false
     import pandas as pd
-    from mlfeatures import Recipe, StepOther
+    from mlfeatures import Recipe, StepDummy, StepOther
     from mlfeatures import Selectors as s
     ```
 
@@ -249,6 +252,21 @@ class StepOther(Step):
 
     ```{python}
     fitted.transform(df)
+    ```
+
+    The ``"other"`` level is declared even when nothing was pooled, so a dummy
+    step after it always has an ``other`` indicator, here for a level the step
+    never saw:
+
+    ```{python}
+    df_all_common = pd.DataFrame({"city": ["NYC", "NYC", "LA", "LA"]})
+    recipe = (
+        Recipe()
+        .add(StepOther(s.nominal_features(), threshold=0.2))
+        .add(StepDummy(s.nominal_features()))
+    )
+    fitted = recipe.fit(df_all_common)
+    fitted.transform(pd.DataFrame({"city": ["NYC", "Reno"]}))
     ```
 
     ``min_count`` states the cutoff as a number of rows instead of a share:
@@ -335,10 +353,15 @@ class StepOther(Step):
         return self._schema_in
 
     def schema_out(self) -> ColSchema:
-        """Schema of the produced columns: same names, all recoded to ``String``."""
-        if self._schema_in is None:
+        """Schema of the produced columns: same names, each recoded to an ``Enum``."""
+        if self._schema_in is None or self._estimates is None:
             raise RuntimeError("StepOther.schema_out() called before fit()")
-        dtypes = dict.fromkeys(self._schema_in.columns, "String")
+        dtypes = {
+            col: str(
+                nw.Enum(sentinel_categories(self._estimates[col], self.other_level))
+            )
+            for col in self._schema_in.columns
+        }
         return ColSchema(columns=self._schema_in.columns, dtypes=dtypes)
 
     def accepts_dtypes(self) -> AcceptedDtypes:
