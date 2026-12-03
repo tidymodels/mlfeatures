@@ -1,10 +1,10 @@
 # Design: `mlfeatures`
 
-A Python port of the R `recipes` package — a framework for **declaring** a pipeline of feature-engineering operations, **estimating** any required statistics from a training set, and **applying** those operations identically to new data.
+A framework for **declaring** a pipeline of feature-engineering operations, **estimating** any required statistics from a training set, and **applying** those operations identically to new data.
 
 ---
 
-## What `recipes` is
+## What `mlfeatures` is
 
 The framework separates three lifecycle phases:
 
@@ -57,3 +57,9 @@ Key invariants the framework guarantees:
 | [dependencies.md](dependencies.md)     | Optional dependencies — lazy imports in steps        |
 | [goals.md](goals.md)                   | Non-goals, open questions, v0.1 success criteria     |
 | [naming_conventions.md](naming_conventions.md) | Terminology and the `step_drop_*` prefix rule |
+
+---
+
+## Background
+
+mlfeatures is a Python port of the R [`recipes`](https://recipes.tidymodels.org/) package. Several design docs compare against it; [`../user_guide/vocabulary.qmd`](../user_guide/vocabulary.qmd) maps its terms to ours.

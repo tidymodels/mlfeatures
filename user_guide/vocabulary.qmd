@@ -3,7 +3,7 @@ title: "Vocabulary"
 toc: true
 ---
 
-The R and Python modeling communities use different words for the same things, and mlfeatures has R `recipes` in its lineage while living in the Python ecosystem. This page is the translation table. mlfeatures follows scikit-learn's vocabulary wherever the two communities disagree, because that is the ecosystem a mlfeatures recipe actually plugs into.
+This page lists the terms mlfeatures uses and how they line up with scikit-learn. mlfeatures follows scikit-learn's vocabulary wherever the two disagree, because that is the ecosystem a mlfeatures recipe actually plugs into. For readers coming from R, the tables also show the R `recipes` and tidymodels equivalents.
 
 ## The three quantities
 
