@@ -2,11 +2,13 @@
 title: "Examples"
 ---
 
-Six complete workflows, each ported from a canonical, citable R original and
-worked **backward from a realistic end model**: the model's requirements
-decide which of the [four stages](../user-guide/basics/four-stages-eight-steps.qmd)
-the recipe needs. Every report executes at build time; each example also links
-a line-matched [R ↔ Python side-by-side](sbs/sbs-index.html){target="_blank"}.
+Six complete workflows, each worked **backward from a realistic end model**:
+the model's requirements decide which of the
+[four stages](../user-guide/basics/four-stages-eight-steps.qmd) the recipe
+needs. Every report executes at build time. Each example is adapted from a
+published R original, and links a line-matched
+[R ↔ Python side-by-side](sbs/sbs-index.html){target="_blank"} for readers
+coming from R.
 
 | Example | Model | Missing | Wrangle | Model prep | Multivar |
 |---|---|---|---|---|---|

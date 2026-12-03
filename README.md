@@ -16,8 +16,7 @@
 </div>
 
 A framework for declaring, estimating, and applying feature-engineering
-pipelines. It is a Python port of the R
-[recipes](https://recipes.tidymodels.org/) package.
+pipelines.
 
 ## Why mlfeatures
 
@@ -126,9 +125,9 @@ print(result)
   pipelines](https://tidymodels.github.io/mlfeatures/user-guide/sklearn-pipelines.html):
   using recipes in the rest of your stack.
 - [Examples](https://tidymodels.github.io/mlfeatures/examples/index.html):
-  six complete workflows, each with an R and Python side-by-side.
+  six complete workflows.
 - [Vocabulary](https://tidymodels.github.io/mlfeatures/user-guide/vocabulary.html):
-  R recipes and scikit-learn terms, side by side.
+  the terms mlfeatures uses and how they map to scikit-learn.
 - [Reference](https://tidymodels.github.io/mlfeatures/reference/index.html):
   every step and class.
 
@@ -137,6 +136,16 @@ print(result)
 Contributions are welcome. See
 [CONTRIBUTING](https://github.com/tidymodels/mlfeatures/blob/main/CONTRIBUTING.md)
 for setup, the checks CI runs, and how to build the docs.
+
+## Background
+
+We made [recipes](https://recipes.tidymodels.org/) in R a while back and
+thought it would be good for Python too. We know that 1:1 ports are
+usually not great, so we took the best of recipes, added some cool
+things, and made sure mlfeatures is as Pythonic as possible. The
+examples include R and Python side-by-sides, and the
+[vocabulary](https://tidymodels.github.io/mlfeatures/user-guide/vocabulary.html)
+page lists the R `recipes` equivalents of its terms.
 
 ## License
 
